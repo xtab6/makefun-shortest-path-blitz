@@ -37,52 +37,53 @@ def solve(data):
         to[p] = nums[k + 1]
         wt[p] = nums[k + 2]
 
-    # ---- dedupe identical (s, t) pairs; s == t is 0 outright ----
+    # ---- dedupe identical (s, t) pairs in one pass: s == t is 0 outright,
+    # anything else is grouped by source for its Dijkstra run. This replaces
+    # the old second loop over the unique pairs, and lets the m == 0 /
+    # all-s==t cases return before any distance array is allocated. ----
     base = 3 + 3 * m
     pair_id = {}
-    uniq_s = []
-    uniq_t = []
     qpair = [0] * q
+    uans = []
+    by_src = {}
     for i in range(q):
         s = nums[base + 2 * i]
         t = nums[base + 2 * i + 1]
         key = s * n + t
         j = pair_id.get(key)
         if j is None:
-            j = len(uniq_s)
+            j = len(pair_id)
             pair_id[key] = j
-            uniq_s.append(s)
-            uniq_t.append(t)
+            if s == t:
+                uans.append(0)
+            else:
+                uans.append(-1)
+                lst = by_src.get(s)
+                if lst is None:
+                    by_src[s] = [(j, t)]
+                else:
+                    lst.append((j, t))
         qpair[i] = j
 
-    uans = [-1] * len(uniq_s)
-    by_src = {}
-    for j in range(len(uniq_s)):
-        s = uniq_s[j]
-        t = uniq_t[j]
-        if s == t:
-            uans[j] = 0
-        else:
-            lst = by_src.get(s)
-            if lst is None:
-                by_src[s] = [(j, t)]
-            else:
-                lst.append((j, t))
-
-    if m == 0:
-        # No edges: only s == t (already 0) can be reached.
+    if m == 0 or not by_src:
+        # No edges, or every query is s == t (already 0): nothing to search.
         return uans, qpair
 
     # ---- one Dijkstra per distinct source, stamp distances ----
+    # Targets are tracked with stamp arrays (tgt_id/tgt_stamp) instead of
+    # a per-source dict: answering a settled target is one array lookup,
+    # with no dict build, hash, or pop per source.
     dist = [0] * n
     seen = [0] * n
+    tgt_id = [-1] * n
+    tgt_stamp = [0] * n
     stamp = 0
     for s, lst in by_src.items():
         stamp += 1
-        tgt = {}
         for j, t in lst:
-            tgt[t] = j
-        remaining = len(tgt)
+            tgt_id[t] = j
+            tgt_stamp[t] = stamp
+        remaining = len(lst)
         dist[s] = 0
         seen[s] = stamp
         heap = [(0, s)]
@@ -92,9 +93,9 @@ def solve(data):
             d, u = pop(heap)
             if d != dist[u]:
                 continue
-            j = tgt.pop(u, None)
-            if j is not None:
-                uans[j] = d
+            if tgt_stamp[u] == stamp:
+                uans[tgt_id[u]] = d
+                tgt_stamp[u] = 0
                 remaining -= 1
                 if not remaining:
                     break
